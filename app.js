@@ -1639,6 +1639,13 @@ void main(){
   // iPad never do. So the button is there from the start, and explains the other way until there is an offer.
   const apple = navigator.standalone === false && navigator.maxTouchPoints > 1;
   let offer;
+  // Opens right under the button, and a click anywhere else closes it. Older iPhones get the text at the bottom.
+  const hint = (m) => {
+    const box = $("hint");
+    if (!box.showPopover) return say(m);
+    box.textContent = m;
+    if (!box.matches(":popover-open")) box.showPopover();
+  };
   $("install").hidden = !location.protocol.startsWith("http") || matchMedia("(display-mode: standalone)").matches
     || !(apple || "onbeforeinstallprompt" in window);
   addEventListener("beforeinstallprompt", (e) => {
@@ -1647,13 +1654,13 @@ void main(){
   });
   addEventListener("appinstalled", () => {
     $("install").hidden = true;
-    say("Installed. You can now open it like any other app.");
+    hint("Installed. You can now open it like any other app.");
   });
   $("install").onclick = () => {
     if (offer) {
       offer.prompt();
       offer = null;
-    } else say(apple ? "In Safari, tap Share, then Add to Home Screen."
+    } else hint(apple ? "In Safari, tap Share, then Add to Home Screen."
       : matchMedia("(pointer: coarse)").matches ? "Open the browser menu, then tap Add to Home screen."
       : "Click the install icon in the address bar, or look for Install in the browser menu.");
   };
