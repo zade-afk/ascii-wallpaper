@@ -15,7 +15,7 @@ It is free, there is no account, and your pictures never leave your device.
 - 7 character sets, including Katakana and your own words
 - 18 colour sets, your own colours, or colours matched to your photo
 - **Surprise me** picks a movement, characters and colours that go well together
-- **Keep this look** saves your own looks, and **Copy link** sends one to a friend
+- **Keep look** saves your own looks, and **Copy link** sends one to a friend
 - The picture can move out from behind the clock, and its edge fades out softly
 - One tap makes the matching wallpaper for your other device
 - Saves an MP4 video or a PNG picture at the exact size of your screen, up to 4K

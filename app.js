@@ -202,7 +202,7 @@
   function reach(t, s) {
     const k = scaleOf(t, s), hx = t.w / (2 * k * s.width), hy = t.h / (2 * k * s.height);
     // Up and down it may go a third of a screen past the edge, to get a face out from behind the clock.
-    const more = 2 * hy * PAST;
+    const more = Math.min(2 * hy * PAST, 0.5); // but never right off the screen
     return { x: [Math.min(hx, 1 - hx), Math.max(hx, 1 - hx)],
       y: [Math.min(hy, 1 - hy) - more, Math.max(hy, 1 - hy) + more], tight: [Math.min(hy, 1 - hy), Math.max(hy, 1 - hy)] };
   }
@@ -1091,20 +1091,22 @@ void main(){
     wake();
     clearTimeout(kt);
     kt = setTimeout(commit, 350);
+    if (sour) say(""); // an old complaint goes away with the next change
   };
   const touch = () => {
     dirty = true;
     nudge();
   };
-  const store = () => {
-    try {
+  const store = (keep) => {
+    if (keep) try {
       localStorage.setItem(KEY, cur);
     } catch {}
     $("undo").disabled = !past.length;
     $("redo").disabled = !next.length;
   };
 
-  function commit() {
+  // passing: a look that came with a link is not stored until the visitor changes something
+  function commit(passing) {
     clearTimeout(kt);
     if (!settled) return;
     hold(T(), source());
@@ -1114,7 +1116,7 @@ void main(){
     if (past.length > 80) past.shift();
     next.length = 0;
     cur = j;
-    store();
+    store(!passing);
   }
 
   function step(from, to) {
@@ -1125,7 +1127,7 @@ void main(){
     S = JSON.parse(cur);
     hold(T(), source()); // the photo may be another one by now
     cur = JSON.stringify(S);
-    store();
+    store(true);
     spell();
     sync();
     guide();
@@ -1186,7 +1188,7 @@ void main(){
       press(b, !S.own && PALS[i][1] === S.bg && PALS[i][2] === S.ink && PALS[i][3] === S.hi));
     [...$("looks").children].forEach((b, i) =>
       press(b, same(LOOKS[i])));
-    const mine = kept.findIndex(same);
+    const mine = worn();
     [...$("kept").children].forEach((b, i) => press(b, i === mine));
     $("mylooks").hidden = !kept.length;
     $("edit").hidden = mine < 0;
@@ -1227,10 +1229,9 @@ void main(){
     $("sample").hidden = !photo;
     $("pick").classList.toggle("first", !photo);
     const film = mv && FILMS;
-    $("save").textContent = film ? "Save as video" : "Save as picture";
+    $("save").textContent = film ? "Make video" : "Make picture";
     $("still").hidden = !film;
-    $("about").textContent = !film ? `${t.w} × ${t.h} pixels` : `${S.loop} seconds. ${t.h > t.w ? "Most phones" : "Laptops"
-      } need an extra app to use a video.`;
+    $("about").textContent = !film ? `${t.w} × ${t.h} pixels` : "Pictures work everywhere. Videos may need an app.";
     // screen readers say "120%" rather than "1.2"
     for (const o of document.querySelectorAll("label.s output")) {
       o.parentNode.querySelector("input").setAttribute("aria-valuetext", o.value);
@@ -1242,7 +1243,14 @@ void main(){
     fit();
     touch();
   };
-  const say = (m) => $("msg").textContent = m;
+  // Messages go away by themselves. "stay" ones wait to be replaced, and "bad" ones wait for the next change.
+  let sour = false, quiet;
+  const say = (m, how) => {
+    clearTimeout(quiet);
+    $("msg").textContent = m;
+    sour = how === "bad";
+    if (m && !how) quiet = setTimeout(say, 8e3, "");
+  };
 
   function resize(w, h) {
     const t = T();
@@ -1284,9 +1292,13 @@ void main(){
       URL.revokeObjectURL(url);
     }
   }
-  const named = (n) => $("which").textContent = `Showing ${n}. It stays on this device.`;
+  const finger = matchMedia("(pointer: coarse)").matches;
+  const named = (n) => $("which").textContent = `Showing ${n.length > 32 ? "your photo" : n}. It stays on this device.${
+    finger ? " Drag the preview to move it." : ""}`;
 
-  let turn = 0; // counts the pictures asked for, so a slow one cannot replace one chosen after it
+  // Counts the pictures asked for, and remembers which one is showing, so a slow one cannot replace one chosen
+  // after it.
+  let turn = 0, shown = 0;
 
   async function open(file) {
     if (!file) return;
@@ -1295,9 +1307,10 @@ void main(){
     try {
       im = await read(file);
     } catch {
-      return my === turn && say("This browser could not read that picture. Try a JPG, PNG or WebP. iPhone HEIC photos open in Safari, or can be exported as JPG first.");
+      return my > shown && say("That picture could not be opened. Try a JPG or PNG.", "bad");
     }
-    if (my !== turn) return;
+    if (my < shown) return;
+    shown = my;
     photo = im;
     const name = file.name || "your pasted picture";
     centre();
@@ -1337,8 +1350,10 @@ void main(){
   let done, doneUrl;
 
   // Shows the finished file, with ways to keep it.
-  function finish(blob, name, text, phone) {
-    const film = blob.type === "video/mp4";
+  const ios = "standalone" in navigator && navigator.maxTouchPoints > 1;
+
+  function finish(blob, name, text, kind) {
+    const film = blob.type === "video/mp4", phone = kind === "phone";
     done = new File([blob], name, { type: blob.type });
     if (doneUrl) URL.revokeObjectURL(doneUrl);
     doneUrl = URL.createObjectURL(done);
@@ -1351,8 +1366,8 @@ void main(){
     $("pair").textContent = `Make the ${phone ? "laptop" : "phone"} one too`;
     const send = !!navigator.canShare?.({ files: [done] });
     $("share").hidden = !send;
-    // on a phone, sharing is the way into Photos
-    const hand = send && matchMedia("(pointer: coarse)").matches;
+    // on an iPhone or iPad, sharing is the way into Photos
+    const hand = send && ios;
     $("share").classList.toggle("main", hand);
     $("keep").classList.toggle("main", !hand);
     const steps = STEPS[(phone ? "phone" : "laptop") + (film ? " video" : " still")];
@@ -1370,20 +1385,23 @@ void main(){
   const weight = (blob) => blob.size < 95e4 ? Math.round(blob.size / 1e3) + " KB" : (blob.size / 1e6).toFixed(1) + " MB";
 
   async function picture() {
-    say("Preparing the picture…");
-    const kind = S.target;
+    if (busy) return;
+    busy = true;
+    say("Preparing the picture…", "stay");
     try {
       await spell();
+      const kind = S.target;
       ready();
       frame(B, phase);
       const { W, H } = B, c = canvas(W, H);
       c.getContext("2d").drawImage(render(B, W, H), 0, 0);
-      wake();
       const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
-      finish(blob, `ascii-${kind}-${W}x${H}.png`, `${W} × ${H} picture, ${weight(blob)}.`, H > W);
+      finish(blob, `ascii-${kind}-${W}x${H}.png`, `${W} × ${H} picture, ${weight(blob)}.`, kind);
     } catch {
-      say("The picture could not be made at this size. Try a smaller one.");
+      say("The picture could not be made at this size. Try a smaller one.", "bad");
     }
+    busy = false;
+    wake();
   }
   const rest = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1476,7 +1494,7 @@ void main(){
     $("pct").textContent = `Making your video, ${Math.round(v * 100)}%`;
     // read out now and then, not at every step
     const q = Math.floor(v * 4) * 25;
-    if (q > told) say(`Keep this page open. ${q}% done.`);
+    if (q > told) $("sr").textContent = `${q}% done`;
     told = q;
   }
 
@@ -1499,11 +1517,11 @@ void main(){
     $("work").hidden = false;
     $("cancel").focus({ preventScroll: true });
     progress(0);
-    say("Keep this page open.");
+    say("Keep this page open.", "stay");
     try {
       stay();
-      await spell();
-      await lib();
+      await Promise.race([Promise.all([spell(), lib()]), halted]);
+      if (stop) throw Error("stop");
       // full size with more data, then with less, then smaller, because some phones cannot encode very tall video
       const tries = [[1, lively], [1, false], [0.75, false], [0.5, false]];
       for (let i = 0; i < tries.length && !blob; ) {
@@ -1521,7 +1539,7 @@ void main(){
           if (e.message === "lost" || e.name === "QuotaExceededError" || left) {
             why = Error("cut");
             if (!again--) throw why;
-            say("The video was interrupted, so it is starting again. Keep this page open.");
+            say("The video was interrupted, so it is starting again. Keep this page open.", "stay");
             await Promise.race([seen(), halted]);
             for (let n = 0; n < 50 && had && !gl && !stop; n++) await rest(100);
           } else i++;
@@ -1534,7 +1552,7 @@ void main(){
       say(stop ? "Stopped. Nothing was saved." : e?.message === "lib"
         ? "The video maker could not load. Check your internet connection and try again."
         : e?.message === "cut" ? "The video kept being interrupted. Keep this page open and try again."
-        : "This device could not make the video. Try a smaller size under Size.");
+        : "This device could not make the video. Try a smaller size under Size.", "bad");
     }
     busy = false;
     document.removeEventListener("visibilitychange", stay);
@@ -1546,7 +1564,7 @@ void main(){
     wake();
     if (blob) finish(blob, `ascii-${s.anim}-${s.target}-${w}x${h}.mp4`,
       `${w} × ${h} video, ${s.loop} seconds, ${weight(blob)}.${w < t.w - 1
-        ? " This device could not make it any larger." : ""}`, h > w);
+        ? " This device could not make it any larger." : ""}`, s.target);
   }
 
   /* Wiring */
@@ -1560,9 +1578,10 @@ void main(){
   $("looks").innerHTML = LOOKS.map((l) =>
     `<button type="button"><canvas width="${TILE}" height="${TILE}"></canvas>${l.n}</button>`
   ).join("");
+  const across = (k, size) => clamp(Math.round(DETAIL[k] * size), 40, 320);
   const wear = (l) => {
     Object.assign(S, l.s);
-    for (const k in DETAIL) S.t[k].cols = Math.round(DETAIL[k] * l.size);
+    for (const k in DETAIL) S.t[k].cols = across(k, l.size);
     all();
   };
   [...$("looks").children].forEach((b, i) => b.onclick = () => wear(LOOKS[i]));
@@ -1610,26 +1629,42 @@ void main(){
     }
     if (s.set === "words") s.text = String(get("text") ?? "").slice(0, 300);
     const size = parseFloat(get("size"));
-    return { n: String(get("n") ?? "").slice(0, 24), size: Number.isFinite(size) ? clamp(size, 0.3, 1.6) : 1, s };
+    return { n: String(get("n") ?? "").slice(0, 24), size: Number.isFinite(size) ? clamp(size, 0.15, 3.2) : 1, s };
   }
-  const present = () => checked((k) => k === "size" ? (T().cols / DETAIL[S.target]).toFixed(2) : k === "n" ? "" : S[k]);
+  const present = () => checked((k) => k === "size" ? (T().cols / DETAIL[S.target]).toFixed(4) : k === "n" ? "" : S[k]);
 
   const KEPT = "ascii-wallpaper-looks";
   let kept = [];
-  try {
-    kept = JSON.parse(localStorage.getItem(KEPT)).map((l) => l?.s && checked((k) => k === "n" || k === "size" ? l[k] : l.s[k]))
-      .filter(Boolean).slice(0, 24);
-  } catch {}
+  const load = () => {
+    kept = [];
+    try {
+      kept = JSON.parse(localStorage.getItem(KEPT)).map((l) => l?.s && checked((k) => k === "n" || k === "size" ? l[k] : l.s[k]))
+        .filter(Boolean).slice(0, 24);
+    } catch {}
+  };
+  load();
   const same = (l) => Object.entries(l.s).every(([k, v]) => S[k] === v);
+  // a kept look also remembers its detail
+  const worn = () => kept.findIndex((l) => same(l) && T().cols === across(S.target, l.size));
+  // another tab changed the kept looks
+  addEventListener("storage", (e) => {
+    if (e.key && e.key !== KEPT) return;
+    load();
+    showKept();
+    thumbs(kept.map((_, i) => MINE + i));
+  });
 
   function keepLooks() {
     try {
       localStorage.setItem(KEPT, JSON.stringify(kept));
     } catch {
-      say("This browser would not store the look.");
+      load();
+      say("This browser has no room to store the look.", "bad");
+      return false;
     }
     showKept();
     thumbs(kept.map((_, i) => MINE + i));
+    return true;
   }
 
   function showKept() {
@@ -1643,17 +1678,17 @@ void main(){
     sync();
   }
   $("hold").onclick = () => {
-    if (kept.some(same)) return say("You already have this look under My looks.");
+    if (worn() >= 0) return say("You already have this look under My looks.");
     if (kept.length > 23) return say("You have 24 looks, which is the most. Remove one first.");
     let n = kept.length + 1;
     while (kept.some((l) => l.n === "My look " + n)) n++;
     kept.push({ ...present(), n: "My look " + n });
-    keepLooks();
+    if (!keepLooks()) return;
     say("Kept under My looks. You can give it a name there.");
     $("lname").scrollIntoView({ block: "nearest" });
   };
   $("lname").oninput = (e) => {
-    const i = kept.findIndex(same);
+    const i = worn();
     if (i < 0) return;
     kept[i].n = e.target.value.trim() || "My look";
     $("kept").children[i].lastChild.data = kept[i].n;
@@ -1662,10 +1697,12 @@ void main(){
     } catch {}
   };
   $("ldel").onclick = () => {
-    const [l] = kept.splice(kept.findIndex(same), 1);
-    keepLooks();
+    const i = worn();
+    if (i < 0) return;
+    const [l] = kept.splice(i, 1);
+    if (!keepLooks()) return;
     $("hold").focus();
-    say(`Removed ${l.n}. It is still showing, so Keep this look brings it back.`);
+    say(`Removed ${l.n}. It is still showing, so Keep look brings it back.`);
   };
   $("link").onclick = async () => {
     const l = present(), q = new URLSearchParams({ size: l.size });
@@ -1675,7 +1712,7 @@ void main(){
       await navigator.clipboard.writeText(url);
       say(`Link copied. It carries ${what}.`);
     } catch {
-      say(`Copy this link. It carries ${what}. ${url}`);
+      say(`Copy this link. It carries ${what}. ${url}`, "stay");
     }
   };
 
@@ -1690,7 +1727,7 @@ void main(){
     if (!l) return say("That link does not hold a look this app knows.");
     commit();
     wear(l);
-    commit();
+    commit(true);
     thumbs(LOOKS.flatMap((x, i) => x.s.set === "words" ? [i] : []));
     spell();
     say("Here is the look from the link. Undo brings yours back.");
@@ -1773,6 +1810,7 @@ void main(){
   };
   $("text").oninput = (e) => {
     S.text = e.target.value;
+    sync();
     touch();
     thumbs(LOOKS.flatMap((l, i) => l.s.set === "words" ? [i] : []));
     spell();
@@ -1834,7 +1872,7 @@ void main(){
     e.target.value = "";
   };
   $("sample").onclick = () => {
-    turn++;
+    shown = ++turn;
     photo = null;
     centre();
     $("which").textContent = SAMPLE;
@@ -1848,6 +1886,8 @@ void main(){
     stop = true;
     halt();
   };
+  // the steps open below everything else, so bring them into view
+  $("how").ontoggle = () => $("how").open && $("how").scrollIntoView({ block: "end" });
   $("close").onclick = () => {
     $("vid").pause();
     $("dlg").close();
@@ -1949,7 +1989,7 @@ void main(){
     else if (e.key === "-") zoomTo(T().zoom / 1.1);
   };
   const ro = new ResizeObserver(fit);
-  addEventListener("pagehide", commit);
+  addEventListener("pagehide", () => commit());
   document.addEventListener("visibilitychange", () => document.hidden && commit());
 
   /* Jump bar: a button for each group of settings, marking the one in view */
@@ -1982,7 +2022,7 @@ void main(){
   /* Installing, and photos handed over by other apps */
   // Chrome and Edge only make an offer after a visitor has spent about half a minute on the page, and iPhone and
   // iPad never do. So the button is there from the start, and explains the other way until there is an offer.
-  const apple = navigator.standalone === false && navigator.maxTouchPoints > 1;
+  const apple = ios && !navigator.standalone;
   let offer;
   // Opens right under the button, and a click anywhere else closes it. Older iPhones get the text at the bottom.
   const hint = (m) => {
@@ -2052,10 +2092,10 @@ void main(){
       sent = await shared();
     } catch {}
     if (sent) await open(sent);
-    const my = turn;
+    const my = shown;
     if (!photo) try {
       const p = await db("readonly", (s) => s.get("photo")), im = p && await read(p.blob);
-      if (im && !photo && my === turn) {
+      if (im && !photo && my === shown) {
         photo = im;
         const was = JSON.parse(framed); // the sample shown meanwhile must not move the photo
         for (const k in was) Object.assign(S.t[k], { cx: was[k].cx, cy: was[k].cy });

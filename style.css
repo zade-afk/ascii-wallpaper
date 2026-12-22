@@ -112,9 +112,26 @@ button,
 
 /* until there is a photo, choosing one is the thing to do first */
 .first {
-  background: var(--btn);
-  color: var(--btnink);
-  border-color: var(--btn);
+  background: var(--accent);
+  color: var(--accentink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.panel:has(.first) #save {
+  background: var(--bg);
+  color: var(--ink);
+  border-color: var(--edge);
+}
+
+/* for screen readers only */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 button:hover:enabled,
@@ -265,7 +282,7 @@ h2:focus-visible {
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to left, transparent, #000 28px);
+  mask-image: linear-gradient(to right, transparent, #000 14px calc(100% - 28px), transparent);
   padding: 8px 28px 8px 14px;
   border-bottom: 1px solid var(--line);
   position: relative;
@@ -461,6 +478,15 @@ select {
   font-size: 16px;
 }
 
+select {
+  appearance: none;
+  padding-right: 36px;
+  background:
+    linear-gradient(45deg, transparent 50%, currentColor 50%) right 19px center/6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) right 13px center/6px 6px no-repeat,
+    var(--bg);
+}
+
 .note {
   overflow-wrap: anywhere;
   margin: 8px 0 0;
@@ -470,6 +496,10 @@ select {
 
 #about {
   font-size: 13px;
+}
+
+.foot:has(#work:not([hidden])) #about {
+  display: none;
 }
 
 .foot {
@@ -515,6 +545,8 @@ dialog {
   max-width: none;
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: currentColor transparent;
 }
 
 dialog.wide {
@@ -585,6 +617,7 @@ dialog :focus-visible {
 }
 
 .wide .shot :is(img, video) {
+  max-height: 44dvh;
   border-radius: 8px;
 }
 
@@ -645,6 +678,10 @@ button:disabled {
   line-height: 1.2;
   min-height: 0;
   overflow-wrap: anywhere;
+}
+
+.looks button:hover:enabled {
+  background-image: none;
 }
 
 .looks canvas {
@@ -790,7 +827,7 @@ progress::-moz-progress-bar {
     padding: 0 16px;
   }
   #jump {
-    padding: 4px 10px;
+    padding: 4px 28px 4px 16px;
   }
   .foot {
     padding: 8px 16px;
@@ -816,6 +853,13 @@ progress::-moz-progress-bar {
     line-height: 1.15;
     white-space: normal;
     flex-basis: 5.5em;
+  }
+}
+
+/* the scrollbar takes about as much as this leaves out */
+@media (min-width: 860px) {
+  .opts {
+    padding-right: 10px;
   }
 }
 
