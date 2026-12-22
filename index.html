@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ASCII wallpaper maker</title>
+<meta name="description" content="Turn any picture into a still or moving wallpaper drawn entirely from text characters, for your phone or laptop.">
+<meta property="og:title" content="ASCII wallpaper maker">
+<meta property="og:description" content="Turn any picture into a still or moving wallpaper drawn entirely from text characters.">
+<meta property="og:image" content="https://zade-afk.github.io/ascii-wallpaper/docs/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1311" media="(prefers-color-scheme: dark)">
+<!-- What this page is allowed to load. connect-src 'none' means it cannot send your photos anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@700&display=swap">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@700&display=swap&text=%EF%BD%B1%EF%BD%B2%EF%BD%B3%EF%BD%B4%EF%BD%B5%EF%BD%B6%EF%BD%B7%EF%BD%B8%EF%BD%B9%EF%BD%BA%EF%BD%BB%EF%BD%BC%EF%BD%BD%EF%BD%BE%EF%BD%BF%EF%BE%80%EF%BE%81%EF%BE%82%EF%BE%83%EF%BE%84%EF%BE%85%EF%BE%86%EF%BE%87%EF%BE%88%EF%BE%89%EF%BE%8A%EF%BE%8B%EF%BE%8C%EF%BE%8D%EF%BE%8E%EF%BE%8F%EF%BE%90%EF%BE%91%EF%BE%92%EF%BE%93%EF%BE%94%EF%BE%95%EF%BE%96%EF%BE%97%EF%BE%98%EF%BE%99%EF%BE%9A%EF%BE%9B%EF%BE%9C%EF%BE%9D0123456789%3A%3D%2A%2B%3C%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>ASCII wallpaper<span> maker</span></h1>
+  <button type="button" class="main" id="install" hidden>Install<span> app</span></button>
+  <button type="button" id="undo" disabled>Undo</button>
+  <button type="button" id="redo" disabled>Redo</button>
+</header>
+
+<div class="stage">
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Wallpaper for">
+      <button type="button" id="t-phone">Phone</button><button type="button" id="t-laptop">Laptop</button>
+    </div>
+    <button type="button" id="play">Pause</button>
+    <button type="button" id="fs">Full screen</button>
+  </div>
+  <div id="room"><div id="dev"><div id="scr">
+    <canvas id="cv" tabindex="0" role="img" aria-label="Wallpaper preview. Arrow keys move the picture, plus and minus zoom."></canvas>
+    <div class="guide" id="guide" aria-hidden="true"></div>
+  </div></div></div>
+  <p>Drag to move the picture. Scroll or pinch to zoom.</p>
+</div>
+
+<div class="panel">
+  <nav id="jump" aria-label="Jump to settings"></nav>
+  <div class="opts" id="opts">
+    <section>
+      <h2>Picture</h2>
+      <div class="row">
+        <div class="file main"><span>Choose a photo</span><input type="file" id="photo" accept="image/*" aria-label="Choose a photo"></div>
+        <button type="button" id="sample" hidden>Back to sample</button>
+      </div>
+      <p class="note" id="which"></p>
+      <label class="s" for="zoom">Zoom<output id="zoom-v"></output><input type="range" id="zoom" min="0.3" max="5" step="0.01"></label>
+      <button type="button" id="recentre">Recentre</button>
+      <label class="c"><input type="checkbox" id="guides">Show clock and icons (never saved)</label>
+      <label class="s" for="quiet" id="quiet-l">Dim behind the clock<output id="quiet-v"></output><input type="range" id="quiet" min="0" max="1" step="0.05"></label>
+    </section>
+    <section>
+      <h2>Looks</h2>
+      <div class="looks" id="looks"></div>
+      <button type="button" id="dice">Surprise me</button>
+    </section>
+    <section>
+      <h2>Movement</h2>
+      <div class="row chips" id="anims"></div>
+      <div id="motion">
+        <label class="s" for="power" id="power-l"><span id="power-n"></span><output id="power-v"></output><input type="range" id="power" min="0" max="1" step="0.01"></label>
+        <label class="s" for="speed">Speed<output id="speed-v"></output><input type="range" id="speed" min="0.3" max="2.5" step="0.05"></label>
+        <label class="f">Loop length<select id="loop"><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label>
+        <p class="note">The end runs straight into the start, so it repeats without a jump.</p>
+      </div>
+    </section>
+    <section>
+      <h2>Characters</h2>
+      <div class="row chips" id="sets"></div>
+      <input type="text" id="text" maxlength="300" aria-label="Words to fill the picture with" placeholder="Type a name, a lyric, anything">
+      <label class="s" for="cols">Detail<output id="cols-v"></output><input type="range" id="cols" min="40" max="320" step="1"></label>
+      <label class="s" for="sharp">Sharpness<output id="sharp-v"></output><input type="range" id="sharp" min="0" max="1.5" step="0.05"></label>
+    </section>
+    <section>
+      <h2>Light</h2>
+      <label class="s" for="contrast">Contrast<output id="contrast-v"></output><input type="range" id="contrast" min="0.4" max="2.5" step="0.05"></label>
+      <label class="s" for="bright">Brightness<output id="bright-v"></output><input type="range" id="bright" min="-0.5" max="0.5" step="0.01"></label>
+      <label class="s" for="glow">Glow<output id="glow-v"></output><input type="range" id="glow" min="0" max="1" step="0.05"></label>
+      <label class="c"><input type="checkbox" id="invert">Swap light and dark</label>
+    </section>
+    <section>
+      <h2>Colours</h2>
+      <div class="sw" id="pals"></div>
+      <button type="button" id="match">Match my photo</button>
+      <div class="cols">
+        <label>Background<input type="color" id="bg"></label>
+        <label>Characters<input type="color" id="ink"></label>
+        <label>Strongest<input type="color" id="hi"></label>
+      </div>
+      <label class="c"><input type="checkbox" id="own">Use the picture's own colours</label>
+    </section>
+    <section>
+      <h2>Size</h2>
+      <select id="size" aria-label="Screen size"></select>
+      <div class="wh">
+        <label>Width in pixels<input type="number" id="w" min="200" max="5000"></label>
+        <label>Height in pixels<input type="number" id="h" min="200" max="5000"></label>
+      </div>
+      <button type="button" id="mine">Use this device's screen</button>
+    </section>
+    <section><button type="button" id="reset">Reset all settings</button></section>
+  </div>
+  <div class="foot">
+    <div class="row" id="acts"><button type="button" class="main" id="save">Make video</button><button type="button" id="still">Still picture</button></div>
+    <div class="work" id="work" hidden><progress id="prog" max="1" value="0" aria-label="Making the video"></progress><button type="button" id="cancel">Cancel</button></div>
+    <p id="msg" role="status"></p>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <p id="dlgmsg" role="status"></p>
+  <img id="out" alt="Your finished wallpaper" hidden>
+  <video id="vid" loop muted autoplay playsinline controls hidden></video>
+  <div class="row"><button type="button" class="main" id="keep">Save</button><button type="button" id="share" hidden>Share</button><button type="button" id="close">Close</button></div>
+  <details id="how"><summary>How to set it as your wallpaper</summary><ul id="steps"></ul></details>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
