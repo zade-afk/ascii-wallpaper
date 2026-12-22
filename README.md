@@ -14,6 +14,10 @@ It is free, there is no account, and your pictures never leave your device.
 - 11 kinds of movement, and each one repeats without a jump
 - 7 character sets, including Katakana and your own words
 - 18 colour sets, your own colours, or colours matched to your photo
+- **Surprise me** picks a movement, characters and colours that go well together
+- **Keep this look** saves your own looks, and **Copy link** sends one to a friend
+- The picture can move out from behind the clock, and its edge fades out softly
+- One tap makes the matching wallpaper for your other device
 - Saves an MP4 video or a PNG picture at the exact size of your screen, up to 4K
 
 ## Install it as an app
@@ -45,7 +49,9 @@ If you make a wallpaper on your laptop for your phone, send it as a file, becaus
 
 All the work happens on your device. Pictures are not uploaded, and the page's security rules stop it from connecting to anything that could receive them.
 
-Your settings and your last photo are kept in your browser, so they are there the next time you open the app. **Back to sample** removes the photo.
+Your settings and your last photo are kept in your browser, so they are there the next time you open the app. **Back to sample** removes the photo. The looks you keep are stored in your browser too.
+
+A link from **Copy link** holds only the look, which is the movement, the characters, the colours and the sliders. If the look uses your own words, the words are in the link too, so anyone who has the link can read them. Your photo is never in it.
 
 Two things load from other sites: the fonts from Google Fonts, and the library that builds the video file from jsDelivr. Like any website, they can see that a visitor asked for a file, but they never get your pictures.
 
@@ -59,7 +65,7 @@ Installing and working offline need a web address, so to try those, run this in 
 python -m http.server
 ```
 
-To put your own copy online, fork this repo, open **Settings**, then **Pages**, and choose the **main** branch.
+To put your own copy online, fork this repo, open **Settings**, then **Pages**, and choose the **main** branch. Then change the address after `SITE` in `app.js`, so that **Copy link** points to your copy.
 
 ## How it works
 
