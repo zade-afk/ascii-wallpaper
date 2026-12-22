@@ -53,7 +53,7 @@
         <div class="file main"><span>Choose a photo</span><input type="file" id="photo" accept="image/*" aria-label="Choose a photo"></div>
         <button type="button" id="sample" hidden>Back to sample</button>
       </div>
-      <p class="note" id="which"></p>
+      <p class="note" id="which" role="status"></p>
       <label class="s" for="zoom">Zoom<output id="zoom-v"></output><input type="range" id="zoom" min="0.3" max="5" step="0.01"></label>
       <button type="button" id="recentre">Recentre</button>
       <label class="c"><input type="checkbox" id="guides">Show clock and icons (never saved)</label>
@@ -117,11 +117,11 @@
   </div>
 </div>
 
-<dialog id="dlg">
+<dialog id="dlg" aria-labelledby="dlgmsg">
   <p id="dlgmsg" role="status"></p>
   <img id="out" alt="Your finished wallpaper" hidden>
   <video id="vid" loop muted autoplay playsinline controls hidden></video>
-  <div class="row"><button type="button" class="main" id="keep">Save</button><button type="button" id="share" hidden>Share</button><button type="button" id="close">Close</button></div>
+  <div class="row"><button type="button" class="main" id="keep" autofocus>Save</button><button type="button" id="share" hidden>Share</button><button type="button" id="close">Close</button></div>
   <details id="how"><summary>How to set it as your wallpaper</summary><ul id="steps"></ul></details>
 </dialog>
 

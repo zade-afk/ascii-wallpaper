@@ -377,6 +377,7 @@ select {
 }
 
 .note {
+  overflow-wrap: anywhere;
   margin: 8px 0 0;
   color: var(--soft);
   font-size: 14px;

@@ -218,12 +218,14 @@
         s += a[q + Math.min(w - 1, x + rx + 1)] - a[q + Math.max(0, x - rx)];
       }
     }
-    for (let x = 0; x < w; x++) {
-      let s = 0;
-      for (let y = -ry; y <= ry; y++) s += b[clamp(y, 0, h - 1) * w + x];
-      for (let y = 0; y < h; y++) {
-        o[y * w + x] = s * fy;
-        s += b[Math.min(h - 1, y + ry + 1) * w + x] - b[Math.max(0, y - ry) * w + x];
+    // all columns together, one row at a time, because reading memory in order is much faster
+    const sum = new Float64Array(w);
+    for (let y = -ry; y <= ry; y++) for (let x = 0, q = clamp(y, 0, h - 1) * w; x < w; x++) sum[x] += b[q + x];
+    for (let y = 0; y < h; y++) {
+      const q = y * w, on = Math.min(h - 1, y + ry + 1) * w, off = Math.max(0, y - ry) * w;
+      for (let x = 0; x < w; x++) {
+        o[q + x] = sum[x] * fy;
+        sum[x] += b[on + x] - b[off + x];
       }
     }
     return o;
@@ -841,6 +843,7 @@
   let U;
   let gen = 0;
   let LIM = 0;
+  let had = false; // whether this device has a graphics chip to wait for
   const VS = `#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`;
   const FS = `#version 300 es
@@ -857,6 +860,7 @@ void main(){
   function boot() {
     gl = glc.getContext("webgl2", { alpha: false, antialias: false, depth: false });
     if (!gl) return;
+    had = true;
     gen++;
     const p = gl.createProgram();
     for (const [t, c] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
@@ -910,18 +914,20 @@ void main(){
     if (!gl || w > LIM || h > LIM) {
       flat.width = w;
       flat.height = h;
-      const g = flat.getContext("2d"), k = w / B.W;
+      const g = flat.getContext("2d"), k = w / B.W, kana = B.s.set === "kana";
       g.fillStyle = B.s.bg;
       g.fillRect(0, 0, w, h);
       g.setTransform(k, 0, 0, k, -B.ox * k, -B.oy * k);
-      g.font = `700 ${B.fs}px ${FONT}`;
+      g.font = `700 ${B.fs}px ${kana ? '"M PLUS 1 Code",' : ""}${FONT}`;
       g.textAlign = "center";
       g.textBaseline = "middle";
+      if (kana) g.transform(-1, 0, 0, 1, n * B.cw, 0);
       for (let i = 0; i < B.N; i++) {
         const o = i * 4;
         if (px[o + 3]) {
           g.fillStyle = `rgb(${px[o]},${px[o + 1]},${px[o + 2]})`;
-          g.fillText(at.list[px[o + 3]], (i % n + 0.5) * B.cw, ((i / n | 0) + 0.5) * B.ch);
+          const x = kana ? n - 1 - i % n : i % n;
+          g.fillText(at.list[px[o + 3]], (x + 0.5) * B.cw, ((i / n | 0) + 0.5) * B.ch);
         }
       }
       return flat;
@@ -985,7 +991,7 @@ void main(){
   function loop(now) {
     id = 0;
     if (busy) return;
-    const go = playing && S.anim !== "still", gone = now - last;
+    const go = playing && S.anim !== "still" && !$("dlg").open, gone = now - last;
     if (go && !dirty && gone < 30) {
       wake();
       return;
@@ -1008,22 +1014,47 @@ void main(){
     onto(cvx, B, w, h);
   }
 
-  // each look, tried on the picture that is open now
+  // Each look, tried on the picture that is open now. One is drawn at a time, so the page never freezes.
+  const due = new Set();
   let later;
 
-  function thumbs() {
+  function thumbs(only) {
+    for (const i of only || LOOKS.keys()) due.add(i);
     clearTimeout(later);
-    later = setTimeout(() => {
-      if (busy) return thumbs();
-      const src = photo || scene(200, 250);
-      LOOKS.forEach((l, i) => {
-        const b = prepare({ ...S, ...l.s, loop: 8, quiet: 0 },
-          { w: 200, h: 250, cols: 50, zoom: 1, cx: 0.5, cy: 0.5 }, src);
-        frame(b, 0.3);
-        $("looks").children[i].firstChild.getContext("2d").drawImage(render(b, 200, 250), 0, 0);
-      });
-      wake();
-    }, 80);
+    later = setTimeout(thumb, 80);
+  }
+
+  function thumb() {
+    if (busy) return later = setTimeout(thumb, 300);
+    const [i] = due;
+    if (i === undefined) return wake();
+    due.delete(i);
+    const b = prepare({ ...S, ...LOOKS[i].s, loop: 8, quiet: 0 },
+      { w: 200, h: 250, cols: 50, zoom: 1, cx: 0.5, cy: 0.5 }, photo || scene(200, 250));
+    frame(b, 0.3);
+    $("looks").children[i].firstChild.getContext("2d").drawImage(render(b, 200, 250), 0, 0);
+    later = setTimeout(thumb, 0);
+  }
+
+  /* Fonts */
+  function measure() {
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.font = `700 100px ${FONT}`;
+    adv = sg.measureText("M").width / 100 || 0.6;
+    atlases.clear();
+    dirty = true;
+    wake();
+    thumbs();
+  }
+
+  // The font comes in parts, one for each alphabet. Fetches the part the visitor's own words need.
+  async function spell() {
+    const f = '700 40px "JetBrains Mono"', t = S.text;
+    try {
+      if (S.set !== "words" || document.fonts.check(f, t)) return;
+      await Promise.race([document.fonts.load(f, t), rest(4e3)]);
+      if (document.fonts.check(f, t)) measure();
+    } catch {}
   }
 
   /* Remembering: settings with undo, and the photo, both only in this browser */
@@ -1031,11 +1062,16 @@ void main(){
   const next = [];
   let cur;
   let kt;
-  const touch = () => {
-    dirty = true;
+  let settled = false; // becomes true once the saved photo is back, or there turns out to be none
+  // for settings that only change how the picture moves, so it does not have to be read again
+  const nudge = () => {
     wake();
     clearTimeout(kt);
     kt = setTimeout(commit, 350);
+  };
+  const touch = () => {
+    dirty = true;
+    nudge();
   };
   const store = () => {
     try {
@@ -1047,6 +1083,8 @@ void main(){
 
   function commit() {
     clearTimeout(kt);
+    if (!settled) return;
+    hold(T(), source());
     const j = JSON.stringify(S);
     if (j === cur) return;
     past.push(cur);
@@ -1062,7 +1100,10 @@ void main(){
     to.push(cur);
     cur = from.pop();
     S = JSON.parse(cur);
+    hold(T(), source()); // the photo may be another one by now
+    cur = JSON.stringify(S);
     store();
+    spell();
     sync();
     guide();
     fit();
@@ -1143,8 +1184,8 @@ void main(){
     $("w").value = t.w;
     $("h").value = t.h;
     $("sample").hidden = !photo;
-    $("save").textContent = mv ? `Make video, ${S.loop} seconds` : `Make picture, ${t.w} × ${t.h}`;
-    $("still").hidden = !mv;
+    $("save").textContent = mv && FILMS ? `Make video, ${S.loop} seconds` : `Make picture, ${t.w} × ${t.h}`;
+    $("still").hidden = !mv || !FILMS;
   }
   const all = () => {
     sync();
@@ -1195,20 +1236,29 @@ void main(){
   }
   const named = (n) => $("which").textContent = `Showing ${n}. It stays on this device.`;
 
+  let turn = 0; // counts the pictures asked for, so a slow one cannot replace one chosen after it
+
   async function open(file) {
     if (!file) return;
+    const my = ++turn;
+    let im;
     try {
-      photo = await read(file);
+      im = await read(file);
     } catch {
-      return say("This browser could not read that picture. Try a JPG, PNG or WebP. iPhone HEIC photos open in Safari, or can be exported as JPG first.");
+      return my === turn && say("This browser could not read that picture. Try a JPG, PNG or WebP. iPhone HEIC photos open in Safari, or can be exported as JPG first.");
     }
+    if (my !== turn) return;
+    photo = im;
     const name = file.name || "your pasted picture";
     centre();
     named(name);
     say("");
     all();
     thumbs();
-    photo.toBlob((blob) => db("readwrite", (s) => s.put({ name, blob }, "photo")).catch(() => {}), "image/webp", 0.92);
+    // only kept if it is still the one in use when it is ready to be saved
+    im.toBlob((blob) => {
+      if (photo === im) db("readwrite", (s) => s.put({ name, blob }, "photo")).catch(() => {});
+    }, "image/webp", 0.92);
   }
   const centre = () => {
     for (const t of Object.values(S.t)) Object.assign(t, { zoom: 1, cx: 0.5, cy: 0.5 });
@@ -1237,8 +1287,8 @@ void main(){
   let done, doneUrl;
 
   // Shows the finished file, with ways to keep it.
-  function finish(blob, name, text) {
-    const film = blob.type === "video/mp4", phone = T().h > T().w;
+  function finish(blob, name, text, phone) {
+    const film = blob.type === "video/mp4";
     done = new File([blob], name, { type: blob.type });
     if (doneUrl) URL.revokeObjectURL(doneUrl);
     doneUrl = URL.createObjectURL(done);
@@ -1261,14 +1311,16 @@ void main(){
 
   async function picture() {
     say("Preparing the picture…");
+    const kind = S.target;
     try {
+      await spell();
       ready();
       frame(B, phase);
       const { W, H } = B, c = canvas(W, H);
       c.getContext("2d").drawImage(render(B, W, H), 0, 0);
       wake();
       const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
-      finish(blob, `ascii-${S.target}-${W}x${H}.png`, `Your picture is ready: ${W} × ${H}, ${weight(blob)}.`);
+      finish(blob, `ascii-${kind}-${W}x${H}.png`, `Your picture is ready: ${W} × ${H}, ${weight(blob)}.`, H > W);
     } catch {
       say("The picture could not be made at this size. Try a smaller one.");
     }
@@ -1285,16 +1337,30 @@ void main(){
       onerror: () => no(Error("lib"))
     })
   ));
+  const FILMS = typeof VideoEncoder !== "undefined";
   let stop = false;
+  let halt = () => {};
 
-  async function encode(s, t, src) {
+  // Lets the page breathe between frames. Browsers slow setTimeout down in a hidden page, but not this.
+  const breath = () => new Promise((r) => {
+    const c = new MessageChannel();
+    c.port1.onmessage = () => {
+      c.port1.close();
+      r();
+    };
+    c.port2.postMessage(0);
+  });
+
+  // lively: movements with a lot going on in every frame need more data to stay sharp
+  async function encode(s, t, src, lively, halted = new Promise(() => {})) {
     const { w, h } = t, fps = 30, F = Math.round(s.loop * fps);
     // H.264 levels limit how many 16 by 16 blocks a frame may have
     const mb = Math.ceil(w / 16) * Math.ceil(h / 16), level = mb <= 8192 ? "28" : mb <= 19660 ? "32" : "33";
+    const most = level === "28" ? 2e7 : lively ? 6e7 : 45e6;
     let cfg, fail;
     for (const p of ["6400", "4d00", "42e0"]) {
       const c = { codec: "avc1." + p + level, width: w, height: h, framerate: fps,
-        bitrate: Math.round(clamp(w * h * fps * 0.2, 6e6, level === "28" ? 2e7 : 45e6)),
+        bitrate: Math.round(clamp(w * h * fps * (lively ? 0.33 : 0.2), 6e6, most)),
         latencyMode: "quality", avc: { format: "avc" } };
       if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) {
         cfg = c;
@@ -1307,25 +1373,36 @@ void main(){
     const mux = new Mp4Muxer.Muxer({ target, fastStart: "in-memory", video });
     const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: (e) => fail = e });
     enc.configure(cfg);
+    const chip = gl, began = gen;
+    const check = () => {
+      if (stop) throw Error("stop");
+      if (fail) throw fail;
+      // without the graphics chip the rest of the video would look different
+      if (chip && (gl !== chip || gen !== began || chip.isContextLost())) throw Error("lost");
+    };
     try {
       const X = prepare(s, t, src);
       for (let f = 0; f < F; f++) {
-        if (stop) throw Error("stop");
-        if (fail) throw fail;
         frame(X, f / F);
         const c = render(X, w, h);
+        check();
         const v = new VideoFrame(c, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
         enc.encode(v, { keyFrame: f % 60 === 0 });
         v.close();
         if (f % 4 === 0) {
-          $("prog").value = f / F;
+          progress(f / F);
           cvx.drawImage(c, 0, 0, cv.width, cv.height);
-          await rest(0);
+          await breath();
         }
-        while (enc.encodeQueueSize > 4 && !fail) await rest(4);
+        while (enc.encodeQueueSize > 4) {
+          check();
+          await Promise.race([new Promise((r) => enc.addEventListener("dequeue", r, { once: true })), rest(100), halted]);
+        }
       }
-      await enc.flush();
-      if (fail) throw fail;
+      const flushed = enc.flush();
+      flushed.catch(() => {});
+      await Promise.race([flushed, halted]);
+      check();
     } finally {
       if (enc.state !== "closed") enc.close();
     }
@@ -1333,48 +1410,77 @@ void main(){
     return new Blob([target.buffer], { type: "video/mp4" });
   }
 
+  function progress(v) {
+    $("prog").value = v;
+  }
+
   async function film() {
     if (busy) return;
-    if (typeof VideoEncoder === "undefined") return say("This browser cannot make videos. Try an up-to-date Chrome, Edge or Safari.");
-    const s = structuredClone(S), t = s.t[s.target], src = source();
-    let blob, w, h, why;
+    const s = structuredClone(S), t = s.t[s.target], src = source(), lively = /^(fire|rain|snow|glitch)$/.test(s.anim);
+    let blob, w, h, why, awake, left = document.hidden, again = 3;
     busy = true;
     stop = false;
+    const halted = new Promise((r) => halt = r);
+    const seen = () => new Promise((r) => document.hidden ? document.addEventListener("visibilitychange", r, { once: true }) : r());
+    // phones would sleep halfway, and they drop this request whenever the page is hidden
+    const stay = async () => {
+      if (document.hidden) return left = true;
+      const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+      busy ? awake = lock : lock?.release();
+    };
+    document.addEventListener("visibilitychange", stay);
     $("acts").hidden = true;
     $("work").hidden = false;
-    $("prog").value = 0;
-    say("Making the video. Keep this page open.");
-    const awake = await navigator.wakeLock?.request("screen").catch(() => null); // phones would sleep halfway
+    $("cancel").focus({ preventScroll: true });
+    progress(0);
+    say("Keep this page open.");
     try {
+      stay();
+      await spell();
       await lib();
-      for (const k of [1, 0.75, 0.5]) {
-        // some phones cannot encode very tall video, so step down
+      // full size with more data, then with less, then smaller, because some phones cannot encode very tall video
+      const tries = [[1, lively], [1, false], [0.75, false], [0.5, false]];
+      for (let i = 0; i < tries.length && !blob; ) {
+        const [k, more] = tries[i];
         w = Math.floor(t.w * k / 2) * 2;
         h = Math.floor(t.h * k / 2) * 2;
+        left = document.hidden;
         try {
-          blob = await encode(s, { ...t, w, h }, src);
-          break;
+          blob = await encode(s, { ...t, w, h }, src, more, halted);
         } catch (e) {
           if (stop) throw e;
           why = e;
           console.warn(e);
+          // an interruption says nothing about the size, so the same one gets another go
+          if (e.message === "lost" || e.name === "QuotaExceededError" || left) {
+            why = Error("cut");
+            if (!again--) throw why;
+            say("The video was interrupted, so it is starting again. Keep this page open.");
+            await Promise.race([seen(), halted]);
+            for (let n = 0; n < 50 && had && !gl && !stop; n++) await rest(100);
+          } else i++;
         }
+        if (stop) throw Error("stop");
       }
       if (!blob) throw why;
-      finish(blob, `ascii-${s.anim}-${s.target}-${w}x${h}.mp4`,
-        `Your video is ready: ${w} × ${h}, ${s.loop} seconds, ${weight(blob)}.${w < t.w - 1
-          ? " This device could not make it any larger." : ""}`);
     } catch (e) {
+      blob = null;
       say(stop ? "Stopped. Nothing was saved." : e?.message === "lib"
         ? "The video maker could not load. Check your internet connection and try again."
+        : e?.message === "cut" ? "The video kept being interrupted. Keep this page open and try again."
         : "This device could not make the video. Try a smaller size under Size.");
-    } finally {
-      awake?.release();
-      busy = false;
-      $("acts").hidden = false;
-      $("work").hidden = true;
-      wake();
     }
+    busy = false;
+    document.removeEventListener("visibilitychange", stay);
+    awake?.release();
+    const here = document.activeElement === $("cancel") || document.activeElement === document.body;
+    $("acts").hidden = false;
+    $("work").hidden = true;
+    if (here) $("save").focus({ preventScroll: true });
+    wake();
+    if (blob) finish(blob, `ascii-${s.anim}-${s.target}-${w}x${h}.mp4`,
+      `Your video is ready: ${w} × ${h}, ${s.loop} seconds, ${weight(blob)}.${w < t.w - 1
+        ? " This device could not make it any larger." : ""}`, h > w);
   }
 
   /* Wiring */
@@ -1435,11 +1541,21 @@ void main(){
     S.target = k;
     all();
   };
-  for (const k of ["contrast", "bright", "sharp", "glow", "power", "speed", "loop", "quiet"]) $(k).oninput = (e) => {
+  for (const k of ["contrast", "bright", "sharp", "glow", "quiet", "power", "speed", "loop"]) $(k).oninput = (e) => {
     S[k] = +e.target.value;
     sync();
-    touch();
+    /power|speed|loop/.test(k) ? nudge() : touch();
   };
+  // A swipe that scrolls the settings may start on a slider. The browser cancels the touch then, so the slider goes back.
+  for (const el of document.querySelectorAll("input[type=range]")) {
+    let was;
+    el.addEventListener("pointerdown", () => was = el.value, true);
+    el.addEventListener("pointercancel", () => {
+      if (el.value === was) return;
+      el.value = was;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
   for (const k of ["bg", "ink", "hi"]) $(k).oninput = (e) => {
     S[k] = e.target.value;
     sync();
@@ -1453,12 +1569,13 @@ void main(){
   $("guides").onchange = (e) => {
     S.guides = e.target.checked;
     guide();
-    touch();
+    nudge();
   };
   $("text").oninput = (e) => {
     S.text = e.target.value;
     touch();
-    thumbs();
+    thumbs(LOOKS.flatMap((l, i) => l.s.set === "words" ? [i] : []));
+    spell();
   };
   $("zoom").oninput = (e) => zoomTo(+e.target.value);
   $("cols").oninput = (e) => {
@@ -1516,6 +1633,7 @@ void main(){
     e.target.value = "";
   };
   $("sample").onclick = () => {
+    turn++;
     photo = null;
     centre();
     $("which").textContent = SAMPLE;
@@ -1523,16 +1641,20 @@ void main(){
     thumbs();
     db("readwrite", (s) => s.delete("photo")).catch(() => {});
   };
-  $("save").onclick = () => S.anim === "still" ? picture() : film();
+  $("save").onclick = () => S.anim === "still" || !FILMS ? picture() : film();
   $("still").onclick = picture;
   $("cancel").onclick = () => {
     stop = true;
+    halt();
   };
   $("close").onclick = () => {
     $("vid").pause();
     $("dlg").close();
   };
-  $("dlg").onclose = () => $("vid").pause();
+  $("dlg").onclose = () => {
+    $("vid").pause();
+    wake();
+  };
   $("keep").onclick = () => {
     Object.assign(document.createElement("a"), { href: doneUrl, download: done.name }).click();
     $("dlgmsg").textContent = `Saved to your downloads as ${done.name}.`;
@@ -1607,6 +1729,8 @@ void main(){
     else if (e.key === "-") zoomTo(T().zoom / 1.1);
   };
   const ro = new ResizeObserver(fit);
+  addEventListener("pagehide", commit);
+  document.addEventListener("visibilitychange", () => document.hidden && commit());
 
   /* Jump bar: a button for each group of settings, marking the one in view */
   const opts = $("opts"), groups = [...opts.querySelectorAll("section")].filter((x) => x.querySelector("h2"));
@@ -1694,28 +1818,22 @@ void main(){
     const framed = JSON.stringify(S.t);
     $("which").textContent = SAMPLE;
     boot();
-    const measure = () => {
-      sg.setTransform(1, 0, 0, 1, 0, 0);
-      sg.font = `700 100px ${FONT}`;
-      adv = sg.measureText("M").width / 100 || 0.6;
-      atlases.clear();
-      dirty = true;
-      wake();
-      thumbs();
-    };
     // draw at once, then again when the web fonts and any saved photo arrive
     measure();
     sync();
     guide();
     fit();
     ro.observe($("room"));
+    const fonts = Promise.all([document.fonts.load('700 40px "JetBrains Mono"', "@#M."),
+      document.fonts.load('700 40px "M PLUS 1 Code"', "ｱﾝ")]).then(measure).then(spell).catch(() => {});
     try {
       sent = await shared();
     } catch {}
     if (sent) await open(sent);
-    else try {
+    const my = turn;
+    if (!photo) try {
       const p = await db("readonly", (s) => s.get("photo")), im = p && await read(p.blob);
-      if (im && !photo) {
+      if (im && !photo && my === turn) {
         photo = im;
         S.t = JSON.parse(framed); // the sample shown meanwhile must not move the photo
         named(p.name);
@@ -1725,11 +1843,11 @@ void main(){
         thumbs();
       }
     } catch {}
-    try {
-      await Promise.all([document.fonts.load('700 40px "JetBrains Mono"', "@#M."),
-        document.fonts.load('700 40px "M PLUS 1 Code"', "ｱﾝ")]);
-      measure();
-    } catch {}
+    settled = true;
+    hold(T(), source());
+    if (kt) commit();
+    else cur = JSON.stringify(S);
+    await fonts;
   }
   start();
 })();
