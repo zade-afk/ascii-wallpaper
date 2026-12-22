@@ -512,6 +512,7 @@ select {
 }
 
 #msg {
+  overflow-wrap: anywhere;
   margin: 8px 0 0;
   font-size: 14px;
   min-height: 21px;
