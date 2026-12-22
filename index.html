@@ -23,7 +23,7 @@
 <body>
 <header>
   <h1>ASCII wallpaper<span> maker</span></h1>
-  <button type="button" class="main" id="install" hidden>Install<span> app</span></button>
+  <button type="button" id="install" hidden>Install<span> app</span></button>
   <button type="button" id="undo" disabled>Undo</button>
   <button type="button" id="redo" disabled>Redo</button>
 </header>
@@ -34,8 +34,10 @@
     <div class="seg" role="group" aria-label="Wallpaper for">
       <button type="button" id="t-phone">Phone</button><button type="button" id="t-laptop">Laptop</button>
     </div>
-    <button type="button" id="play">Pause</button>
-    <button type="button" id="fs">Full screen</button>
+    <div class="ctl">
+      <button type="button" id="play">Pause</button>
+      <button type="button" id="fs">Full screen</button>
+    </div>
   </div>
   <div id="room"><div id="dev"><div id="scr">
     <canvas id="cv" tabindex="0" role="img" aria-label="Wallpaper preview. Arrow keys move the picture, plus and minus zoom."></canvas>
@@ -48,59 +50,76 @@
   <nav id="jump" aria-label="Jump to settings"></nav>
   <div class="opts" id="opts">
     <section>
-      <h2>Picture</h2>
+      <h2 tabindex="-1">Picture</h2>
       <div class="row">
-        <div class="file main"><span>Choose a photo</span><input type="file" id="photo" accept="image/*" aria-label="Choose a photo"></div>
+        <div class="file" id="pick"><span>Choose a photo</span><input type="file" id="photo" accept="image/*" aria-label="Choose a photo"></div>
         <button type="button" id="sample" hidden>Back to sample</button>
       </div>
       <p class="note" id="which" role="status"></p>
-      <label class="s" for="zoom">Zoom<output id="zoom-v"></output><input type="range" id="zoom" min="0.3" max="5" step="0.01"></label>
+      <details id="framing">
+      <summary>Adjust framing</summary>
+      <label class="s" for="zoom">Zoom<output aria-live="off" id="zoom-v"></output><input type="range" id="zoom" min="0.3" max="5" step="0.01"></label>
+      <label class="s" for="panx">Left and right<output aria-live="off" id="panx-v"></output><input type="range" id="panx" min="0" max="1" step="0.01"></label>
+      <label class="s" for="pany">Up and down<output aria-live="off" id="pany-v"></output><input type="range" id="pany" min="0" max="1" step="0.01"></label>
       <button type="button" id="recentre">Recentre</button>
       <label class="c"><input type="checkbox" id="guides">Show clock and icons (never saved)</label>
-      <label class="s" for="quiet" id="quiet-l">Dim behind the clock<output id="quiet-v"></output><input type="range" id="quiet" min="0" max="1" step="0.05"></label>
+      <label class="s" for="quiet" id="quiet-l">Dim behind the clock<output aria-live="off" id="quiet-v"></output><input type="range" id="quiet" min="0" max="1" step="0.05"></label>
+      </details>
     </section>
     <section>
-      <h2>Looks</h2>
+      <h2 tabindex="-1">Looks</h2>
       <div class="looks" id="looks"></div>
-      <button type="button" id="dice">Surprise me</button>
+      <div class="chips">
+        <button type="button" id="dice">Surprise me</button>
+        <button type="button" id="hold">Keep this look</button>
+        <button type="button" id="link">Copy link</button>
+      </div>
+      <div id="mylooks" hidden>
+        <h3>My looks</h3>
+        <div class="looks" id="kept"></div>
+        <div class="row" id="edit" hidden><input type="text" id="lname" maxlength="24" aria-label="Name of this look"><button type="button" id="ldel">Remove</button></div>
+      </div>
     </section>
     <section>
-      <h2>Movement</h2>
-      <div class="row chips" id="anims"></div>
+      <h2 tabindex="-1">Movement</h2>
+      <div class="chips" id="anims"></div>
       <div id="motion">
-        <label class="s" for="power" id="power-l"><span id="power-n"></span><output id="power-v"></output><input type="range" id="power" min="0" max="1" step="0.01"></label>
-        <label class="s" for="speed">Speed<output id="speed-v"></output><input type="range" id="speed" min="0.3" max="2.5" step="0.05"></label>
+        <label class="s" for="power" id="power-l"><span id="power-n"></span><output aria-live="off" id="power-v"></output><input type="range" id="power" min="0" max="1" step="0.01"></label>
+        <label class="s" for="speed">Speed<output aria-live="off" id="speed-v"></output><input type="range" id="speed" min="0.3" max="2.5" step="0.05"></label>
         <label class="f">Loop length<select id="loop"><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label>
         <p class="note">The end runs straight into the start, so it repeats without a jump.</p>
       </div>
     </section>
     <section>
-      <h2>Characters</h2>
-      <div class="row chips" id="sets"></div>
+      <h2 tabindex="-1">Characters</h2>
+      <div class="chips" id="sets"></div>
       <input type="text" id="text" maxlength="300" aria-label="Words to fill the picture with" placeholder="Type a name, a lyric, anything">
-      <label class="s" for="cols">Detail<output id="cols-v"></output><input type="range" id="cols" min="40" max="320" step="1"></label>
-      <label class="s" for="sharp">Sharpness<output id="sharp-v"></output><input type="range" id="sharp" min="0" max="1.5" step="0.05"></label>
+      <label class="s" for="cols">Detail<output aria-live="off" id="cols-v"></output><input type="range" id="cols" min="40" max="320" step="1"></label>
+      <label class="s" for="sharp">Sharpness<output aria-live="off" id="sharp-v"></output><input type="range" id="sharp" min="0" max="1.5" step="0.05"></label>
     </section>
     <section>
-      <h2>Light</h2>
-      <label class="s" for="contrast">Contrast<output id="contrast-v"></output><input type="range" id="contrast" min="0.4" max="2.5" step="0.05"></label>
-      <label class="s" for="bright">Brightness<output id="bright-v"></output><input type="range" id="bright" min="-0.5" max="0.5" step="0.01"></label>
-      <label class="s" for="glow">Glow<output id="glow-v"></output><input type="range" id="glow" min="0" max="1" step="0.05"></label>
+      <h2 tabindex="-1">Light</h2>
+      <label class="s" for="contrast">Contrast<output aria-live="off" id="contrast-v"></output><input type="range" id="contrast" min="0.4" max="2.5" step="0.05"></label>
+      <label class="s" for="bright">Brightness<output aria-live="off" id="bright-v"></output><input type="range" id="bright" min="-0.5" max="0.5" step="0.01"></label>
+      <label class="s" for="glow">Glow<output aria-live="off" id="glow-v"></output><input type="range" id="glow" min="0" max="1" step="0.05"></label>
       <label class="c"><input type="checkbox" id="invert">Swap light and dark</label>
     </section>
     <section>
-      <h2>Colours</h2>
+      <h2 tabindex="-1">Colours</h2>
       <div class="sw" id="pals"></div>
-      <button type="button" id="match">Match my photo</button>
+      <p class="note" id="pal-n"></p>
+      <div class="chips two">
+        <button type="button" id="match">Match my photo</button>
+        <button type="button" id="own">Original colours</button>
+      </div>
       <div class="cols">
         <label>Background<input type="color" id="bg"></label>
         <label>Characters<input type="color" id="ink"></label>
         <label>Strongest<input type="color" id="hi"></label>
       </div>
-      <label class="c"><input type="checkbox" id="own">Use the picture's own colours</label>
     </section>
     <section>
-      <h2>Size</h2>
+      <h2 tabindex="-1">Size</h2>
       <select id="size" aria-label="Screen size"></select>
       <div class="wh">
         <label>Width in pixels<input type="number" id="w" min="200" max="5000"></label>
@@ -111,18 +130,23 @@
     <section><button type="button" id="reset">Reset all settings</button></section>
   </div>
   <div class="foot">
-    <div class="row" id="acts"><button type="button" class="main" id="save">Make video</button><button type="button" id="still">Still picture</button></div>
-    <div class="work" id="work" hidden><progress id="prog" max="1" value="0" aria-label="Making the video"></progress><button type="button" id="cancel">Cancel</button></div>
+    <div class="row" id="acts"><button type="button" class="main" id="save">Save as video</button><button type="button" id="still">Save as picture</button></div>
+    <p class="note" id="about"></p>
+    <div class="work" id="work" hidden><div class="prog"><span id="pct" aria-hidden="true"></span><progress id="prog" max="1" value="0" aria-label="Making the video"></progress></div><button type="button" id="cancel">Cancel</button></div>
     <p id="msg" role="status"></p>
   </div>
 </div>
 
-<dialog id="dlg" aria-labelledby="dlgmsg">
+<dialog id="dlg" aria-labelledby="dlgname">
+  <button type="button" id="close" aria-label="Close">×</button>
+  <div class="shot" id="shot"><img id="out" alt="Your finished wallpaper" hidden><video id="vid" loop muted playsinline controls hidden></video></div>
+  <div class="told">
+  <h2 id="dlgname">Your wallpaper is ready</h2>
   <p id="dlgmsg" role="status"></p>
-  <img id="out" alt="Your finished wallpaper" hidden>
-  <video id="vid" loop muted autoplay playsinline controls hidden></video>
-  <div class="row"><button type="button" class="main" id="keep" autofocus>Save</button><button type="button" id="share" hidden>Share</button><button type="button" id="close">Close</button></div>
+  <div class="row"><button type="button" class="main" id="keep">Save</button><button type="button" id="share" hidden>Share</button></div>
+  <button type="button" id="pair"></button>
   <details id="how"><summary>How to set it as your wallpaper</summary><ul id="steps"></ul></details>
+  </div>
 </dialog>
 
 <script src="app.js"></script>

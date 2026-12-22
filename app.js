@@ -65,10 +65,10 @@
     look("Campfire", "fine", "fire", "Ember", { glow: 0.5 }),
     look("Raindrops", "fine", "ripple", "Lagoon", { glow: 0.35 }),
     look("Living photo", "fine", "depth", "Chalk", { own: true, glow: 0.2, contrast: 1.05 }, 1.25),
-    look("Under water", "lines", "waves", "Mint"),
+    look("Underwater", "lines", "waves", "Mint"),
     look("Love letter", "words", "flow", "Rose"),
     look("Neon glitch", "classic", "glitch", "Neon", { glow: 0.5 }),
-    look("Code breaker", "binary", "decode", "Amber", { glow: 0.4 }, 0.85),
+    look("Codebreaker", "binary", "decode", "Amber", { glow: 0.4 }, 0.85),
     look("Red alert", "kana", "rain", "Signal", { glow: 0.5 }, 0.75),
     look("Sunset", "soft", "sweep", "Sunset", { power: 0.6 }),
     look("Blueprint", "lines", "sweep", "Blueprint", { glow: 0, power: 0.5, contrast: 1.35 }),
@@ -196,11 +196,22 @@
   const source = () => photo || scene(T().w, T().h);
   const scaleOf = (t, s) => Math.max(t.w / s.width, t.h / s.height) * t.zoom;
 
+  const PAST = 0.34;
+
+  // How far the middle of the screen may go across the picture: least and most, sideways and up and down.
+  function reach(t, s) {
+    const k = scaleOf(t, s), hx = t.w / (2 * k * s.width), hy = t.h / (2 * k * s.height);
+    // Up and down it may go a third of a screen past the edge, to get a face out from behind the clock.
+    const more = 2 * hy * PAST;
+    return { x: [Math.min(hx, 1 - hx), Math.max(hx, 1 - hx)],
+      y: [Math.min(hy, 1 - hy) - more, Math.max(hy, 1 - hy) + more], tight: [Math.min(hy, 1 - hy), Math.max(hy, 1 - hy)] };
+  }
+
   function hold(t, s) {
     // keep the picture on screen while it moves
-    const k = scaleOf(t, s), hx = t.w / (2 * k * s.width), hy = t.h / (2 * k * s.height);
-    t.cx = clamp(t.cx, Math.min(hx, 1 - hx), Math.max(hx, 1 - hx));
-    t.cy = clamp(t.cy, Math.min(hy, 1 - hy), Math.max(hy, 1 - hy));
+    const { x, y } = reach(t, s);
+    t.cx = clamp(t.cx, ...x);
+    t.cy = clamp(t.cy, ...y);
   }
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -473,10 +484,20 @@
     }
     // very bright photos are toned down so they do not become a wall of characters
     const calm = clamp(Math.log(s.own ? 0.62 : 0.42) / Math.log(clamp(sum / (all || 1), 0.01, 0.98)), 1, 2.2);
-    for (let j = 0; j < len; j++) {
-      tone[j] = clamp(
-        (Math.pow(tone[j], calm) - 0.5) * s.contrast + 0.5 + (dark ? s.bright : -s.bright), 0, 1
-      ) * A[j];
+    // Where the picture was moved past the edge of the screen, its own edge fades out instead of ending in a line.
+    const top = H / 2 - t.cy * src.height * k, end = top + src.height * k, full = end - top > H - 1;
+    const melt = (y) => {
+      const at = (y + 0.5) * ch / 3 - oy; // in pixels of the screen
+      const v = clamp(!full ? 1 : top > 1 ? (at - top) / (H * 0.16) : end < H - 1 ? (end - at) / (H * 0.16) : 1, 0, 1);
+      return v * v * (3 - 2 * v);
+    };
+    for (let y = 0, j = 0; y < gh; y++) {
+      const f = melt(y);
+      for (let x = 0; x < gw; x++, j++) {
+        tone[j] = clamp(
+          (Math.pow(tone[j], calm) - 0.5) * s.contrast + 0.5 + (dark ? s.bright : -s.bright), 0, 1
+        ) * A[j] * f;
+      }
     }
     for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < n; x++, i++) {
       let m = 0, r = 0, g = 0, b = 0, a = 0;
@@ -625,7 +646,7 @@
             const i = y * n + x, d = ((head - y) % P + P) % P, m = M[i],
               see = 1 - pw + pw * (0.06 + 1.5 * m * Math.sqrt(m)), f = 1 + (Q[i] * Q[i] * D * 1.5 | 0);
             put(i, B.words ? txt[(st + y) % txt.length] : any(i, (p * f + R[i] | 0) % f),
-              Math.max(d < len ? Math.pow(1 - d / len, 1.15) * see : 0, pw * Math.pow(m, 1.4) * 0.62),
+              Math.max(d < len ? Math.pow(1 - d / len, 1.15) * see : 0, pw * Math.pow(m, 1.4) * 0.85),
               Math.min(1, d < 1 ? 0.9 * see : d < 2.2 ? 0.3 * see : 0), i);
           }
         }
@@ -1015,11 +1036,11 @@ void main(){
   }
 
   // Each look, tried on the picture that is open now. One is drawn at a time, so the page never freezes.
-  const due = new Set();
+  const due = new Set(), TILE = 160, MINE = 100; // numbers from MINE up are the looks the visitor kept
   let later;
 
   function thumbs(only) {
-    for (const i of only || LOOKS.keys()) due.add(i);
+    for (const i of only || [...LOOKS.keys(), ...kept.map((_, i) => MINE + i)]) due.add(i);
     clearTimeout(later);
     later = setTimeout(thumb, 80);
   }
@@ -1029,10 +1050,12 @@ void main(){
     const [i] = due;
     if (i === undefined) return wake();
     due.delete(i);
-    const b = prepare({ ...S, ...LOOKS[i].s, loop: 8, quiet: 0 },
-      { w: 200, h: 250, cols: 50, zoom: 1, cx: 0.5, cy: 0.5 }, photo || scene(200, 250));
+    const l = LOOKS[i] || kept[i - MINE], tile = i < MINE ? $("looks").children[i] : $("kept").children[i - MINE];
+    if (!l || !tile) return later = setTimeout(thumb, 0);
+    const b = prepare({ ...S, ...l.s, loop: 8, quiet: 0 },
+      { w: TILE, h: TILE, cols: 32, zoom: 1, cx: 0.5, cy: 0.5 }, photo || scene(TILE, TILE));
     frame(b, 0.3);
-    $("looks").children[i].firstChild.getContext("2d").drawImage(render(b, 200, 250), 0, 0);
+    tile.firstChild.getContext("2d").drawImage(render(b, TILE, TILE), 0, 0);
     later = setTimeout(thumb, 0);
   }
 
@@ -1127,6 +1150,7 @@ void main(){
   /* Device frame and controls */
   function fit() {
     const t = T(), ph = t.h > t.w, room = $("room"), b = ph ? 7 : 9;
+    document.body.classList.toggle("tall", ph);
     const aw = room.clientWidth - 2 * b - 8, ah = room.clientHeight - 2 * b - 22, k = Math.min(aw / t.w, ah / t.h);
     if (k <= 0) return;
     $("dev").style.cssText = `--b:${b}px;--r:${ph ? Math.max(14, t.w * k * 0.11) : 14}px`;
@@ -1148,7 +1172,9 @@ void main(){
   }
   const press = (el, on) => el.setAttribute("aria-pressed", on);
   const pc = (v) => Math.round(v * 100) + "%";
-  const SAMPLE = "Showing the sample, a moonlit sea. You can also drop or paste a picture. It stays on this device.";
+  const SAMPLE = matchMedia("(pointer: coarse)").matches
+    ? "Showing the sample. Your photo stays on this device."
+    : "Showing the sample. You can also drop or paste a picture. It stays on this device.";
 
   function sync() {
     const t = T(), mv = S.anim !== "still", a = ANIMS[S.anim];
@@ -1159,13 +1185,28 @@ void main(){
     [...$("pals").children].forEach((b, i) =>
       press(b, !S.own && PALS[i][1] === S.bg && PALS[i][2] === S.ink && PALS[i][3] === S.hi));
     [...$("looks").children].forEach((b, i) =>
-      press(b, Object.entries(LOOKS[i].s).every(([k, v]) => S[k] === v)));
+      press(b, same(LOOKS[i])));
+    const mine = kept.findIndex(same);
+    [...$("kept").children].forEach((b, i) => press(b, i === mine));
+    $("mylooks").hidden = !kept.length;
+    $("edit").hidden = mine < 0;
+    if (mine >= 0 && document.activeElement !== $("lname")) $("lname").value = kept[mine].n;
     $("text").hidden = S.set !== "words";
     if ($("text").value !== S.text) $("text").value = S.text;
     for (const k of ["contrast", "bright", "sharp", "glow", "power", "speed", "loop", "quiet", "bg", "ink", "hi"]) {
       $(k).value = S[k];
     }
-    for (const k of ["invert", "own", "guides"]) $(k).checked = S[k];
+    for (const k of ["invert", "guides"]) $(k).checked = S[k];
+    press($("own"), S.own);
+    const pal = PALS.find((p) => p[1] === S.bg && p[2] === S.ink && p[3] === S.hi);
+    $("pal-n").textContent = S.own ? "Using the colours in the picture" : pal ? pal[0] : "Your own colours";
+    const go = reach(t, source());
+    for (const [id, c, [a, b]] of [["panx", t.cx, go.x], ["pany", t.cy, go.y]]) {
+      const v = b - a > 1e-3 ? (c - a) / (b - a) : 0.5;
+      $(id).value = v;
+      $(id).disabled = b - a <= 1e-3;
+      $(id + "-v").value = pc(v);
+    }
     $("motion").hidden = $("play").hidden = !mv;
     $("play").textContent = playing ? "Pause" : "Play";
     $("power-l").hidden = !a.p;
@@ -1184,8 +1225,16 @@ void main(){
     $("w").value = t.w;
     $("h").value = t.h;
     $("sample").hidden = !photo;
-    $("save").textContent = mv && FILMS ? `Make video, ${S.loop} seconds` : `Make picture, ${t.w} × ${t.h}`;
-    $("still").hidden = !mv || !FILMS;
+    $("pick").classList.toggle("first", !photo);
+    const film = mv && FILMS;
+    $("save").textContent = film ? "Save as video" : "Save as picture";
+    $("still").hidden = !film;
+    $("about").textContent = !film ? `${t.w} × ${t.h} pixels` : `${S.loop} seconds. ${t.h > t.w ? "Most phones" : "Laptops"
+      } need an extra app to use a video.`;
+    // screen readers say "120%" rather than "1.2"
+    for (const o of document.querySelectorAll("label.s output")) {
+      o.parentNode.querySelector("input").setAttribute("aria-valuetext", o.value);
+    }
   }
   const all = () => {
     sync();
@@ -1212,6 +1261,7 @@ void main(){
 
   function zoomTo(z) {
     T().zoom = clamp(z, 0.3, 5);
+    hold(T(), source());
     sync();
     touch();
   }
@@ -1296,7 +1346,15 @@ void main(){
     $("vid").hidden = !film;
     $(film ? "vid" : "out").src = doneUrl;
     $("keep").textContent = film ? "Save video" : "Save picture";
-    $("share").hidden = !navigator.canShare?.({ files: [done] });
+    $("dlg").classList.toggle("wide", !phone);
+    $("how").open = false;
+    $("pair").textContent = `Make the ${phone ? "laptop" : "phone"} one too`;
+    const send = !!navigator.canShare?.({ files: [done] });
+    $("share").hidden = !send;
+    // on a phone, sharing is the way into Photos
+    const hand = send && matchMedia("(pointer: coarse)").matches;
+    $("share").classList.toggle("main", hand);
+    $("keep").classList.toggle("main", !hand);
     const steps = STEPS[(phone ? "phone" : "laptop") + (film ? " video" : " still")];
     $("steps").replaceChildren(...[...steps, ...phone ? [SEND] : []].map((x) => {
       const li = document.createElement("li");
@@ -1306,6 +1364,8 @@ void main(){
     say("");
     $("dlgmsg").textContent = text;
     if (!$("dlg").open) $("dlg").showModal();
+    $(hand ? "share" : "keep").focus({ preventScroll: true });
+    if (film && !matchMedia("(prefers-reduced-motion: reduce)").matches) $("vid").play().catch(() => {});
   }
   const weight = (blob) => blob.size < 95e4 ? Math.round(blob.size / 1e3) + " KB" : (blob.size / 1e6).toFixed(1) + " MB";
 
@@ -1320,7 +1380,7 @@ void main(){
       c.getContext("2d").drawImage(render(B, W, H), 0, 0);
       wake();
       const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
-      finish(blob, `ascii-${kind}-${W}x${H}.png`, `Your picture is ready: ${W} × ${H}, ${weight(blob)}.`, H > W);
+      finish(blob, `ascii-${kind}-${W}x${H}.png`, `${W} × ${H} picture, ${weight(blob)}.`, H > W);
     } catch {
       say("The picture could not be made at this size. Try a smaller one.");
     }
@@ -1338,6 +1398,7 @@ void main(){
     })
   ));
   const FILMS = typeof VideoEncoder !== "undefined";
+  let told = 0;
   let stop = false;
   let halt = () => {};
 
@@ -1412,6 +1473,11 @@ void main(){
 
   function progress(v) {
     $("prog").value = v;
+    $("pct").textContent = `Making your video, ${Math.round(v * 100)}%`;
+    // read out now and then, not at every step
+    const q = Math.floor(v * 4) * 25;
+    if (q > told) say(`Keep this page open. ${q}% done.`);
+    told = q;
   }
 
   async function film() {
@@ -1479,7 +1545,7 @@ void main(){
     if (here) $("save").focus({ preventScroll: true });
     wake();
     if (blob) finish(blob, `ascii-${s.anim}-${s.target}-${w}x${h}.mp4`,
-      `Your video is ready: ${w} × ${h}, ${s.loop} seconds, ${weight(blob)}.${w < t.w - 1
+      `${w} × ${h} video, ${s.loop} seconds, ${weight(blob)}.${w < t.w - 1
         ? " This device could not make it any larger." : ""}`, h > w);
   }
 
@@ -1492,7 +1558,7 @@ void main(){
     `<button type="button" title="${n}" aria-label="${n}" style="background:${b};color:${i}">a<span style="color:${h}">@#</span></button>`
   ).join("");
   $("looks").innerHTML = LOOKS.map((l) =>
-    `<button type="button"><canvas width="200" height="250"></canvas>${l.n}</button>`
+    `<button type="button"><canvas width="${TILE}" height="${TILE}"></canvas>${l.n}</button>`
   ).join("");
   const wear = (l) => {
     Object.assign(S, l.s);
@@ -1500,13 +1566,136 @@ void main(){
     all();
   };
   [...$("looks").children].forEach((b, i) => b.onclick = () => wear(LOOKS[i]));
-  $("dice").onclick = () => {
-    const one = (a) => a[Math.random() * a.length | 0],
-      a = one(Object.keys(ANIMS).filter((k) => k !== "still" && k !== S.anim)),
-      set = one(Object.keys(SETS).filter((k) => k !== "words"));
-    wear(look("", set, a, one(PALS)[0], { own: Math.random() < 0.2, glow: one([0, 0.3, 0.5]) },
-      one([0.7, 0.85, 1, 1.2])));
+  // What goes well with each movement: characters, then colours. Without colours, any will do.
+  const night = PALS.filter((p) => lum(rgb(p[1])) < 0.2).map((p) => p[0]), any = PALS.map((p) => p[0]);
+  const PAIRS = {
+    still: [["fine", "soft", "lines"], any], rain: [["kana", "kana", "binary", "classic"], night],
+    snow: [["soft", "fine"], ["Moonlight", "Chalk", "Frost", "Lagoon", "Grape", "Blueprint"]],
+    fire: [["fine", "soft", "classic"], ["Ember", "Amber", "Sunset", "Signal", "Chalk"]],
+    waves: [["lines", "fine", "soft"], any], ripple: [["fine", "soft", "lines"], night],
+    twinkle: [["fine", "soft", "classic"], night], sweep: [["lines", "soft", "fine", "binary"], any],
+    decode: [["binary", "classic", "fine"], night], glitch: [["classic", "fine", "binary"], ["Neon", "Signal", "Terminal", "Grape", "Chalk"]],
+    depth: [["fine", "soft"], any]
   };
+  $("dice").onclick = () => {
+    const one = (a) => a[Math.random() * a.length | 0], a = one(Object.keys(PAIRS).filter((k) => k !== S.anim)),
+      [sets, pals] = PAIRS[a], set = one(sets), luck = Math.random();
+    const l = look("", set, a, one(pals.filter((n) => PALS.find((p) => p[0] === n)[1] !== S.bg)),
+      { glow: one([0.2, 0.3, 0.5]) }, set === "kana" || set === "binary" ? one([0.7, 0.85]) : one([0.85, 1, 1.25]));
+    // now and then the colours come from the photo
+    if (photo && luck < 0.2) Object.assign(l.s, matched());
+    else if (luck > 0.85 && pals !== PAIRS.fire[1]) Object.assign(l.s, { bg: "#000000", ink: "#8c8c8c", hi: "#ffffff", own: true });
+    wear(l);
+  };
+
+  /* Looks the visitor keeps, and links that carry a look */
+  const RANGE = { contrast: [0.4, 2.5], bright: [-0.5, 0.5], sharp: [0, 1.5], glow: [0, 1], speed: [0.3, 2.5], power: [0, 1] };
+  const SITE = "https://zade-afk.github.io/ascii-wallpaper/";
+
+  // Builds a look out of loose values and gives nothing back unless every one of them is as it should be. Links
+  // can come from anyone, so nothing in them is trusted.
+  function checked(get) {
+    const s = { set: get("set"), anim: get("anim") };
+    if (!Object.hasOwn(SETS, s.set) || !Object.hasOwn(ANIMS, s.anim)) return null;
+    for (const k of ["bg", "ink", "hi"]) {
+      const v = String(get(k)).toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(v)) return null;
+      s[k] = v;
+    }
+    for (const k of ["own", "invert"]) s[k] = /^(1|true)$/.test(get(k));
+    for (const k in RANGE) {
+      const v = parseFloat(get(k));
+      if (!Number.isFinite(v)) return null;
+      s[k] = clamp(v, ...RANGE[k]);
+    }
+    if (s.set === "words") s.text = String(get("text") ?? "").slice(0, 300);
+    const size = parseFloat(get("size"));
+    return { n: String(get("n") ?? "").slice(0, 24), size: Number.isFinite(size) ? clamp(size, 0.3, 1.6) : 1, s };
+  }
+  const present = () => checked((k) => k === "size" ? (T().cols / DETAIL[S.target]).toFixed(2) : k === "n" ? "" : S[k]);
+
+  const KEPT = "ascii-wallpaper-looks";
+  let kept = [];
+  try {
+    kept = JSON.parse(localStorage.getItem(KEPT)).map((l) => l?.s && checked((k) => k === "n" || k === "size" ? l[k] : l.s[k]))
+      .filter(Boolean).slice(0, 24);
+  } catch {}
+  const same = (l) => Object.entries(l.s).every(([k, v]) => S[k] === v);
+
+  function keepLooks() {
+    try {
+      localStorage.setItem(KEPT, JSON.stringify(kept));
+    } catch {
+      say("This browser would not store the look.");
+    }
+    showKept();
+    thumbs(kept.map((_, i) => MINE + i));
+  }
+
+  function showKept() {
+    $("kept").replaceChildren(...kept.map((l) => {
+      const b = document.createElement("button"), c = canvas(TILE, TILE);
+      b.type = "button";
+      b.append(c, l.n);
+      b.onclick = () => wear(l);
+      return b;
+    }));
+    sync();
+  }
+  $("hold").onclick = () => {
+    if (kept.some(same)) return say("You already have this look under My looks.");
+    if (kept.length > 23) return say("You have 24 looks, which is the most. Remove one first.");
+    let n = kept.length + 1;
+    while (kept.some((l) => l.n === "My look " + n)) n++;
+    kept.push({ ...present(), n: "My look " + n });
+    keepLooks();
+    say("Kept under My looks. You can give it a name there.");
+    $("lname").scrollIntoView({ block: "nearest" });
+  };
+  $("lname").oninput = (e) => {
+    const i = kept.findIndex(same);
+    if (i < 0) return;
+    kept[i].n = e.target.value.trim() || "My look";
+    $("kept").children[i].lastChild.data = kept[i].n;
+    try {
+      localStorage.setItem(KEPT, JSON.stringify(kept));
+    } catch {}
+  };
+  $("ldel").onclick = () => {
+    const [l] = kept.splice(kept.findIndex(same), 1);
+    keepLooks();
+    $("hold").focus();
+    say(`Removed ${l.n}. It is still showing, so Keep this look brings it back.`);
+  };
+  $("link").onclick = async () => {
+    const l = present(), q = new URLSearchParams({ size: l.size });
+    for (const [k, v] of Object.entries(l.s)) q.set(k, typeof v === "boolean" ? +v : v);
+    const url = SITE + "#" + q, what = l.s.set === "words" ? "the look and your words, but not your photo" : "the look, but not your photo";
+    try {
+      await navigator.clipboard.writeText(url);
+      say(`Link copied. It carries ${what}.`);
+    } catch {
+      say(`Copy this link. It carries ${what}. ${url}`);
+    }
+  };
+
+  // Puts on the look in the address, if there is one. Undo brings the visitor's own look back.
+  function fromLink() {
+    if (location.hash.length < 9) return;
+    const q = new URLSearchParams(location.hash.slice(1)), l = q.has("set") && checked((k) => q.get(k));
+    if (!q.has("set")) return;
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch {}
+    if (!l) return say("That link does not hold a look this app knows.");
+    commit();
+    wear(l);
+    commit();
+    thumbs(LOOKS.flatMap((x, i) => x.s.set === "words" ? [i] : []));
+    spell();
+    say("Here is the look from the link. Undo brings yours back.");
+  }
+  addEventListener("hashchange", fromLink);
   $("sets").onclick = (e) => {
     const k = e.target.dataset.k;
     if (k) {
@@ -1561,8 +1750,19 @@ void main(){
     sync();
     touch();
   };
-  for (const k of ["invert", "own"]) $(k).onchange = (e) => {
-    S[k] = e.target.checked;
+  $("invert").onchange = (e) => {
+    S.invert = e.target.checked;
+    sync();
+    touch();
+  };
+  $("own").onclick = () => {
+    S.own = !S.own;
+    sync();
+    touch();
+  };
+  for (const [id, k, side] of [["panx", "cx", "x"], ["pany", "cy", "y"]]) $(id).oninput = (e) => {
+    const [a, b] = reach(T(), source())[side];
+    T()[k] = a + (b - a) * e.target.value;
     sync();
     touch();
   };
@@ -1585,6 +1785,7 @@ void main(){
   };
   $("recentre").onclick = () => {
     Object.assign(T(), { zoom: 1, cx: 0.5, cy: 0.5 });
+    hold(T(), source());
     sync();
     touch();
   };
@@ -1658,6 +1859,15 @@ void main(){
   $("keep").onclick = () => {
     Object.assign(document.createElement("a"), { href: doneUrl, download: done.name }).click();
     $("dlgmsg").textContent = `Saved to your downloads as ${done.name}.`;
+    $("how").open = true;
+  };
+  $("pair").onclick = () => {
+    const k = /laptop/.test($("pair").textContent) ? "laptop" : "phone";
+    $("dlg").close();
+    S.target = k;
+    all();
+    $("save").focus({ preventScroll: true });
+    say(`Here is the ${k} one. Move the picture if you like, then save it.`);
   };
   $("share").onclick = () => navigator.share({ files: [done] }).catch((e) => {
     if (e.name !== "AbortError") $("dlgmsg").textContent = "Sharing did not work here. Use Save instead.";
@@ -1693,6 +1903,7 @@ void main(){
     t.cx -= dx / (k * s.width);
     t.cy -= dy / (k * s.height);
     hold(t, s);
+    sync();
     touch();
   }
   cv.onpointerdown = (e) => {
@@ -1714,7 +1925,16 @@ void main(){
       gap = g;
     }
   };
-  cv.onpointerup = cv.onpointercancel = (e) => pts.delete(e.pointerId);
+  cv.onpointerup = cv.onpointercancel = (e) => {
+    pts.delete(e.pointerId);
+    // a drag that ends only just past the edge was not meant to go there
+    const t = T(), s = source(), { tight } = reach(t, s), near = clamp(t.cy, ...tight);
+    if (!pts.size && near !== t.cy && Math.abs(near - t.cy) * scaleOf(t, s) * s.height < t.h * 0.04) {
+      t.cy = near;
+      sync();
+      touch();
+    }
+  };
   cv.addEventListener("wheel", (e) => {
     e.preventDefault();
     zoomTo(T().zoom * Math.exp(-e.deltaY * 15e-4));
@@ -1745,6 +1965,7 @@ void main(){
     b.type = "button";
     b.textContent = x.querySelector("h2").textContent;
     b.onclick = () => {
+      x.querySelector("h2").focus({ preventScroll: true });
       hop = performance.now() + 900; // a short last group cannot reach the top, so keep the choice while scrolling
       mark(i);
       opts.scrollTo({ top: x.offsetTop, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -1818,6 +2039,7 @@ void main(){
     const framed = JSON.stringify(S.t);
     $("which").textContent = SAMPLE;
     boot();
+    showKept();
     // draw at once, then again when the web fonts and any saved photo arrive
     measure();
     sync();
@@ -1835,7 +2057,8 @@ void main(){
       const p = await db("readonly", (s) => s.get("photo")), im = p && await read(p.blob);
       if (im && !photo && my === turn) {
         photo = im;
-        S.t = JSON.parse(framed); // the sample shown meanwhile must not move the photo
+        const was = JSON.parse(framed); // the sample shown meanwhile must not move the photo
+        for (const k in was) Object.assign(S.t[k], { cx: was[k].cx, cy: was[k].cy });
         named(p.name);
         sync();
         dirty = true;
@@ -1847,6 +2070,7 @@ void main(){
     hold(T(), source());
     if (kt) commit();
     else cur = JSON.stringify(S);
+    fromLink();
     await fonts;
   }
   start();
